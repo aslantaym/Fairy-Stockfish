@@ -88,17 +88,21 @@ namespace {
   template<Color c, GenType Type, Direction D>
   ExtMove* make_promotions(const Position& pos, ExtMove* moveList, Square to) {
 
+    Square from = to - D;
+    if (!pos.terrain_allows_move(c, from, to))
+        return moveList;
+
     if (Type == CAPTURES || Type == EVASIONS || Type == NON_EVASIONS)
     {
         for (PieceSet promotions = pos.promotion_piece_types(c); promotions;)
         {
             PieceType pt = pop_msb(promotions);
             if (!pos.promotion_limit(pt) || pos.promotion_limit(pt) > pos.count(c, pt))
-                moveList = make_move_and_gating<PROMOTION>(pos, moveList, pos.side_to_move(), to - D, to, pt);
+                moveList = make_move_and_gating<PROMOTION>(pos, moveList, pos.side_to_move(), from, to, pt);
         }
         PieceType pt = pos.promoted_piece_type(PAWN);
         if (pt && !(pos.piece_promotion_on_capture() && pos.empty(to)))
-            moveList = make_move_and_gating<PIECE_PROMOTION>(pos, moveList, pos.side_to_move(), to - D, to);
+            moveList = make_move_and_gating<PIECE_PROMOTION>(pos, moveList, pos.side_to_move(), from, to);
     }
 
     return moveList;
@@ -193,19 +197,25 @@ namespace {
         while (b1)
         {
             Square to = pop_lsb(b1);
-            moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, to - Up, to);
+            Square from = to - Up;
+            if (pos.terrain_allows_move(Us, from, to))
+                moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, from, to);
         }
 
         while (b2)
         {
             Square to = pop_lsb(b2);
-            moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, to - Up - Up, to);
+            Square from = to - Up - Up;
+            if (pos.terrain_allows_move(Us, from, to))
+                moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, from, to);
         }
 
         while (b3)
         {
             Square to = pop_lsb(b3);
-            moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, to - Up - Up - Up, to);
+            Square from = to - Up - Up - Up;
+            if (pos.terrain_allows_move(Us, from, to))
+                moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, from, to);
         }
     }
 
@@ -255,13 +265,17 @@ namespace {
         while (brc)
         {
             Square to = pop_lsb(brc);
-            moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, to - UpRight, to);
+            Square from = to - UpRight;
+            if (pos.terrain_allows_move(Us, from, to))
+                moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, from, to);
         }
 
         while (blc)
         {
             Square to = pop_lsb(blc);
-            moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, to - UpLeft, to);
+            Square from = to - UpLeft;
+            if (pos.terrain_allows_move(Us, from, to))
+                moveList = make_move_and_gating<NORMAL>(pos, moveList, Us, from, to);
         }
 
         for (Bitboard epSquares = pos.ep_squares() & ~pos.pieces(); epSquares; )
@@ -278,7 +292,11 @@ namespace {
             assert(b || !pos.fast_attacks());
 
             while (b)
-                moveList = make_move_and_gating<EN_PASSANT>(pos, moveList, Us, pop_lsb(b), epSquare);
+            {
+                Square from = pop_lsb(b);
+                if (pos.terrain_allows_move(Us, from, epSquare))
+                    moveList = make_move_and_gating<EN_PASSANT>(pos, moveList, Us, from, epSquare);
+            }
         }
     }
 

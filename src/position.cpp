@@ -588,7 +588,7 @@ void Position::set_check_info(StateInfo* si) const {
   {
       PieceType pt = pop_lsb(ps);
       PieceType movePt = pt == KING ? king_type() : pt;
-      si->checkSquares[pt] = ksq != SQ_NONE ? attacks_bb(~sideToMove, movePt, ksq, pieces()) : Bitboard(0);
+      si->checkSquares[pt] = ksq != SQ_NONE ? terrain_filter_attackers(sideToMove, ksq, attacks_bb(~sideToMove, movePt, ksq, pieces())) : Bitboard(0);
       // Collect special piece types that require slower check and evasion detection
       if (AttackRiderTypes[movePt] & NON_SLIDING_RIDERS)
           si->nonSlidingRiders |= pieces(pt);
@@ -870,12 +870,13 @@ Bitboard Position::slider_blockers(Bitboard sliders, Square s, Bitboard& pinners
       {
           PieceType pt = pop_lsb(ps);
           Bitboard b = sliders & (PseudoAttacks[~c][pt][s] ^ LeaperAttacks[~c][pt][s]) & pieces(c, pt);
+          b = terrain_filter_attackers(c, s, b);
           if (b)
           {
               // Consider asymmetrical moves (e.g., horse)
               if (AttackRiderTypes[pt] & ASYMMETRICAL_RIDERS)
               {
-                  Bitboard asymmetricals = PseudoAttacks[~c][pt][s] & pieces(c, pt);
+                  Bitboard asymmetricals = b;
                   while (asymmetricals)
                   {
                       Square s2 = pop_lsb(asymmetricals);
@@ -970,14 +971,14 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard j
               while (asymmetricals)
               {
                   Square s2 = pop_lsb(asymmetricals);
-                  if (attacks_bb(c, move_pt, s2, occupied) & s)
+                  if ((attacks_bb(c, move_pt, s2, occupied) & s) && terrain_allows_move(c, s2, s))
                       b |= s2;
               }
           }
           else if (pt == JANGGI_CANNON)
-              b |= attacks_bb(~c, move_pt, s, occupied) & attacks_bb(~c, move_pt, s, occupied & ~janggiCannons) & pieces(c, JANGGI_CANNON);
+              b |= terrain_filter_attackers(c, s, attacks_bb(~c, move_pt, s, occupied) & attacks_bb(~c, move_pt, s, occupied & ~janggiCannons) & pieces(c, JANGGI_CANNON));
           else
-              b |= attacks_bb(~c, move_pt, s, occupied) & pieces(c, pt);
+              b |= terrain_filter_attackers(c, s, attacks_bb(~c, move_pt, s, occupied) & pieces(c, pt));
       }
   }
 
@@ -993,7 +994,7 @@ Bitboard Position::attackers_to(Square s, Bitboard occupied, Color c, Bitboard j
       diags |=  rider_attacks_bb<RIDER_CANNON_DIAG>(s, occupied)
               & rider_attacks_bb<RIDER_CANNON_DIAG>(s, occupied & ~janggiCannons)
               & pieces(c, JANGGI_CANNON);
-      b |= diags & diagonal_lines();
+      b |= terrain_filter_attackers(c, s, diags & diagonal_lines());
   }
 
   // Unpromoted soldiers
@@ -1352,6 +1353,9 @@ bool Position::pseudo_legal(const Move m) const {
       };
   }
 
+  if (!terrain_allows_move(us, from, to))
+      return false;
+
   // Handle the case where a mandatory piece promotion/demotion is not taken
   if (    mandatory_piece_promotion()
       && (is_promoted(from) ? piece_demotion() : promoted_piece_type(type_of(pc)) != NO_PIECE_TYPE)
@@ -1438,6 +1442,7 @@ bool Position::gives_check(Move m) const {
   if (!count<KING>(~sideToMove))
       return false;
 
+  Square ksq = square<KING>(~sideToMove);
   Bitboard occupied = (type_of(m) != DROP ? pieces() ^ from : pieces()) | to;
   Bitboard janggiCannons = pieces(JANGGI_CANNON);
   if (type_of(moved_piece(m)) == JANGGI_CANNON)
@@ -1452,12 +1457,12 @@ bool Position::gives_check(Move m) const {
       PieceType pt = type_of(moved_piece(m));
       if (pt == JANGGI_CANNON)
       {
-          if (attacks_bb(sideToMove, pt, to, occupied) & attacks_bb(sideToMove, pt, to, occupied & ~janggiCannons) & square<KING>(~sideToMove))
+          if ((attacks_bb(sideToMove, pt, to, occupied) & attacks_bb(sideToMove, pt, to, occupied & ~janggiCannons) & ksq) && terrain_allows_move(sideToMove, to, ksq))
               return true;
       }
       else if (AttackRiderTypes[pt] & (HOPPING_RIDERS | ASYMMETRICAL_RIDERS))
       {
-          if (attacks_bb(sideToMove, pt, to, occupied) & square<KING>(~sideToMove))
+          if ((attacks_bb(sideToMove, pt, to, occupied) & ksq) && terrain_allows_move(sideToMove, to, ksq))
               return true;
       }
       else if (check_squares(pt) & to)
@@ -1471,7 +1476,8 @@ bool Position::gives_check(Move m) const {
 
   // Is there a check by gated pieces?
   if (    is_gating(m)
-      && attacks_bb(sideToMove, gating_type(m), gating_square(m), (pieces() ^ from) | to) & square<KING>(~sideToMove))
+      && (attacks_bb(sideToMove, gating_type(m), gating_square(m), (pieces() ^ from) | to) & ksq)
+      && terrain_allows_move(sideToMove, gating_square(m), ksq))
       return true;
 
   // Petrified piece can't give check
@@ -1479,15 +1485,16 @@ bool Position::gives_check(Move m) const {
       return false;
 
   // Is there a check by special diagonal moves?
-  if (more_than_one(diagonal_lines() & (to | square<KING>(~sideToMove))))
+  if (more_than_one(diagonal_lines() & (to | ksq)))
   {
       PieceType pt = type_of(moved_piece(m));
       PieceType diagType = pt == WAZIR ? FERS : pt == SOLDIER ? PAWN : pt == ROOK ? BISHOP : NO_PIECE_TYPE;
-      if (diagType && (attacks_bb(sideToMove, diagType, to, occupied) & square<KING>(~sideToMove)))
+      if (diagType && (attacks_bb(sideToMove, diagType, to, occupied) & ksq) && terrain_allows_move(sideToMove, to, ksq))
           return true;
       else if (pt == JANGGI_CANNON && (  rider_attacks_bb<RIDER_CANNON_DIAG>(to, occupied)
                                        & rider_attacks_bb<RIDER_CANNON_DIAG>(to, occupied & ~janggiCannons)
-                                       & square<KING>(~sideToMove)))
+                                       & ksq)
+                                    && terrain_allows_move(sideToMove, to, ksq))
           return true;
   }
 
@@ -1499,13 +1506,13 @@ bool Position::gives_check(Move m) const {
       return false;
 
   case PROMOTION:
-      return attacks_bb(sideToMove, promotion_type(m), to, pieces() ^ from) & square<KING>(~sideToMove);
+      return (attacks_bb(sideToMove, promotion_type(m), to, pieces() ^ from) & ksq) && terrain_allows_move(sideToMove, to, ksq);
 
   case PIECE_PROMOTION:
-      return attacks_bb(sideToMove, promoted_piece_type(type_of(moved_piece(m))), to, pieces() ^ from) & square<KING>(~sideToMove);
+      return (attacks_bb(sideToMove, promoted_piece_type(type_of(moved_piece(m))), to, pieces() ^ from) & ksq) && terrain_allows_move(sideToMove, to, ksq);
 
   case PIECE_DEMOTION:
-      return attacks_bb(sideToMove, type_of(unpromoted_piece_on(from)), to, pieces() ^ from) & square<KING>(~sideToMove);
+      return (attacks_bb(sideToMove, type_of(unpromoted_piece_on(from)), to, pieces() ^ from) & ksq) && terrain_allows_move(sideToMove, to, ksq);
 
   // En passant capture with check? We have already handled the case
   // of direct checks and ordinary discovered check, so the only case we
@@ -1532,8 +1539,9 @@ bool Position::gives_check(Move m) const {
           && attackers_to(square<KING>(~sideToMove), (pieces() ^ kfrom ^ rfrom) | rto | kto, sideToMove))
           return true;
 
-      return   (PseudoAttacks[sideToMove][type_of(piece_on(rfrom))][rto] & square<KING>(~sideToMove))
-            && (attacks_bb(sideToMove, type_of(piece_on(rfrom)), rto, (pieces() ^ kfrom ^ rfrom) | rto | kto) & square<KING>(~sideToMove));
+      return   (PseudoAttacks[sideToMove][type_of(piece_on(rfrom))][rto] & ksq)
+            && (attacks_bb(sideToMove, type_of(piece_on(rfrom)), rto, (pieces() ^ kfrom ^ rfrom) | rto | kto) & ksq)
+            && terrain_allows_move(sideToMove, rto, ksq);
   }
   }
 }

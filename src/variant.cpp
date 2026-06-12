@@ -1984,6 +1984,14 @@ Variant* Variant::conclude() {
     if (!doubleStepRegion[WHITE] && !doubleStepRegion[BLACK])
         doubleStep = false;
 
+    Bitboard board = board_size_bb(maxFile, maxRank);
+    Bitboard water = waterRegion & board;
+    shoreRegion = water ? (  shift<NORTH>(water) | shift<SOUTH>(water)
+                           | shift<EAST>(water)  | shift<WEST>(water)
+                           | shift<NORTH_EAST>(water) | shift<NORTH_WEST>(water)
+                           | shift<SOUTH_EAST>(water) | shift<SOUTH_WEST>(water)) & board & ~water
+                        : Bitboard(0);
+
     // Determine optimizations
     bool restrictedMobility = false;
     for (PieceSet ps = pieceTypes; !restrictedMobility && ps;)
@@ -1995,11 +2003,13 @@ Variant* Variant::conclude() {
     fastAttacks =  !(pieceTypes & ~(CHESS_PIECES | COMMON_FAIRY_PIECES))
                   && kingType == KING
                   && !restrictedMobility
+                  && !waterRegion
                   && !cambodianMoves
                   && !diagonalLines;
     fastAttacks2 =  !(pieceTypes & ~(SHOGI_PIECES | COMMON_STEP_PIECES))
                   && kingType == KING
                   && !restrictedMobility
+                  && !waterRegion
                   && !cambodianMoves
                   && !diagonalLines;
 

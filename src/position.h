@@ -125,6 +125,12 @@ public:
   bool two_boards() const;
   Bitboard board_bb() const;
   Bitboard board_bb(Color c, PieceType pt) const;
+  bool terrain_enabled() const;
+  bool water_square(Square s) const;
+  bool shore_square(Square s) const;
+  bool terrain_allows_move(Color c, Square from, Square to) const;
+  Bitboard terrain_filter(Color c, Square from, Bitboard targets) const;
+  Bitboard terrain_filter_attackers(Color c, Square to, Bitboard attackers) const;
   PieceSet piece_types() const;
   const std::string& piece_to_char() const;
   const std::string& piece_to_char_synonyms() const;
@@ -432,6 +438,69 @@ inline Bitboard Position::board_bb(Color c, PieceType pt) const {
   return var->mobilityRegion[c][pt] ? var->mobilityRegion[c][pt] & board_bb() : board_bb();
 }
 
+inline bool Position::terrain_enabled() const {
+  assert(var != nullptr);
+  return var->waterRegion;
+}
+
+inline bool Position::water_square(Square s) const {
+  assert(var != nullptr);
+  return var->waterRegion & s;
+}
+
+inline bool Position::shore_square(Square s) const {
+  assert(var != nullptr);
+  return var->shoreRegion & s;
+}
+
+inline bool Position::terrain_allows_move(Color c, Square from, Square to) const {
+  assert(var != nullptr);
+  if (!var->waterRegion || from == SQ_NONE || from == to)
+      return true;
+
+  Bitboard water = var->waterRegion;
+  Bitboard path = line_bb(from, to) ? between_bb(from, to) : square_bb(to);
+  bool fromWater = water_square(from);
+  bool toWater = water_square(to);
+
+  if (!fromWater && !toWater)
+      return !(path & water);
+  if (!fromWater && toWater)
+      return (var->harborRegion[c] & from) && !(path & ~water);
+  if (fromWater && toWater)
+      return !(path & ~water);
+
+  return shore_square(to) && !((path - to) & ~water);
+}
+
+inline Bitboard Position::terrain_filter(Color c, Square from, Bitboard targets) const {
+  if (!terrain_enabled())
+      return targets;
+
+  Bitboard allowed = 0;
+  while (targets)
+  {
+      Square to = pop_lsb(targets);
+      if (terrain_allows_move(c, from, to))
+          allowed |= to;
+  }
+  return allowed;
+}
+
+inline Bitboard Position::terrain_filter_attackers(Color c, Square to, Bitboard attackers) const {
+  if (!terrain_enabled())
+      return attackers;
+
+  Bitboard allowed = 0;
+  while (attackers)
+  {
+      Square from = pop_lsb(attackers);
+      if (terrain_allows_move(c, from, to))
+          allowed |= from;
+  }
+  return allowed;
+}
+
 inline PieceSet Position::piece_types() const {
   assert(var != nullptr);
   return var->pieceTypes;
@@ -707,6 +776,8 @@ inline Bitboard Position::drop_region(Color c) const {
 
 inline Bitboard Position::drop_region(Color c, PieceType pt) const {
   Bitboard b = drop_region(c) & board_bb(c, pt);
+  if (terrain_enabled())
+      b &= ~var->waterRegion;
 
   // Pawns on back ranks
   if (pt == PAWN)
@@ -1299,7 +1370,7 @@ inline Bitboard Position::attacks_from(Color c, PieceType pt, Square s) const {
               & ~pieces(pt)
               & diagonal_lines();
   }
-  return b & board_bb(c, pt);
+  return terrain_filter(c, s, b & board_bb(c, pt));
 }
 
 inline Bitboard Position::moves_from(Color c, PieceType pt, Square s) const {
@@ -1332,7 +1403,7 @@ inline Bitboard Position::moves_from(Color c, PieceType pt, Square s) const {
               & ~pieces(pt)
               & diagonal_lines();
   }
-  return b & board_bb(c, pt);
+  return terrain_filter(c, s, b & board_bb(c, pt));
 }
 
 inline Bitboard Position::attackers_to(Square s) const {

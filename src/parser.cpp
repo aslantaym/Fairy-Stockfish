@@ -369,6 +369,9 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("chess960", v->chess960);
     parse_attribute("twoBoards", v->twoBoards);
     parse_attribute("startFen", v->startFen);
+    parse_attribute("waterRegion", v->waterRegion);
+    parse_attribute("harborRegionWhite", v->harborRegion[WHITE]);
+    parse_attribute("harborRegionBlack", v->harborRegion[BLACK]);
     parse_attribute("promotionRegionWhite", v->promotionRegion[WHITE]);
     parse_attribute("promotionRegionBlack", v->promotionRegion[BLACK]);
     // Take the first promotionPawnTypes as the main promotionPawnType
@@ -570,6 +573,24 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
         }
 
         v->conclude(); // In preparation for the consistency checks below
+
+        // terrain regions
+        if (v->waterRegion || v->harborRegion[WHITE] || v->harborRegion[BLACK])
+        {
+            Bitboard board = board_size_bb(v->maxFile, v->maxRank);
+            Bitboard harbors = v->harborRegion[WHITE] | v->harborRegion[BLACK];
+
+            if (!v->waterRegion)
+                std::cerr << "harborRegion - Requires waterRegion" << std::endl;
+            if (v->waterRegion & ~board)
+                std::cerr << "waterRegion - Contains squares outside the board" << std::endl;
+            if (harbors & ~board)
+                std::cerr << "harborRegion - Contains squares outside the board" << std::endl;
+            if (harbors & v->waterRegion)
+                std::cerr << "harborRegion - Harbors must be land squares" << std::endl;
+            if (harbors & ~v->shoreRegion)
+                std::cerr << "harborRegion - Harbors must be adjacent to water" << std::endl;
+        }
 
         // startFen
         if (FEN::validate_fen(v->startFen, v, v->chess960) != FEN::FEN_OK)

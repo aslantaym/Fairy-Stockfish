@@ -51,6 +51,8 @@ struct Variant {
   std::string pieceToCharSynonyms = std::string(PIECE_NB, ' ');
   std::string startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
   Bitboard mobilityRegion[COLOR_NB][PIECE_TYPE_NB] = {};
+  Bitboard waterRegion = 0;
+  Bitboard harborRegion[COLOR_NB] = {};
   Bitboard promotionRegion[COLOR_NB] = {Rank8BB, Rank1BB};
   PieceType mainPromotionPawnType[COLOR_NB] = {PAWN, PAWN};
   PieceSet promotionPawnTypes[COLOR_NB] = {piece_set(PAWN), piece_set(PAWN)};
@@ -164,6 +166,7 @@ struct Variant {
   CastlingRights castlingWins = NO_CASTLING;
 
   // Derived properties
+  Bitboard shoreRegion = 0;
   bool fastAttacks = true;
   bool fastAttacks2 = true;
   std::string nnueAlias = "";
