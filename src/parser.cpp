@@ -535,6 +535,9 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("flagMove", v->flagMove);
     parse_attribute("flagPieceSafe", v->flagPieceSafe);
     parse_attribute("objectiveRegion", v->objectiveRegion);
+    parse_attribute("objectiveWin", v->objectiveWin);
+    parse_attribute("objectiveSettleOnLoad", v->objectiveSettleOnLoad);
+    parse_attribute("objectiveValue", v->objectiveValue);
     parse_attribute("checkCounting", v->checkCounting);
     parse_attribute("connectN", v->connectN);
     parse_attribute("connectPieceTypes", v->connectPieceTypes, v->pieceToChar);
@@ -596,6 +599,8 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
 
         if (v->objectiveRegion & ~board)
             std::cerr << "objectiveRegion - Contains squares outside the board" << std::endl;
+        if (v->objectiveValue < 0)
+            std::cerr << "objectiveValue - Must not be negative" << std::endl;
 
         // startFen
         if (FEN::validate_fen(v->startFen, v, v->chess960) != FEN::FEN_OK)

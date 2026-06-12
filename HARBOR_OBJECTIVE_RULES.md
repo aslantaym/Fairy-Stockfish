@@ -12,6 +12,9 @@ waterRegion = c2 c3 c4
 harborRegionWhite = b2
 harborRegionBlack = d4
 objectiveRegion = b3 c3 d3
+objectiveWin = true
+objectiveSettleOnLoad = true
+objectiveValue = 0
 ```
 
 - `waterRegion` defines every water square.
@@ -21,6 +24,13 @@ objectiveRegion = b3 c3 d3
   harbor squares.
 - `objectiveRegion` defines shared objective squares that either player can
   own.
+- `objectiveWin` controls whether owning every objective ends the game. It
+  defaults to `true`.
+- `objectiveSettleOnLoad` controls whether objectives occupied by the side to
+  move are captured while loading a FEN. It defaults to `true`.
+- `objectiveValue` adds a middlegame and endgame evaluation bonus for each
+  owned objective. A piece currently staging an uncaptured objective receives
+  half this value. It defaults to `0`.
 - Terrain rules are disabled when `waterRegion` is empty.
 - The objective win rule is disabled when `objectiveRegion` is empty.
 
@@ -109,12 +119,13 @@ Additional ownership rules:
 - Capturing an opponent-owned objective transfers ownership directly to the
   new player.
 - Objective ownership changes reset the rule-50 counter.
-- Loading a position settles objectives for the side to move, using the same
-  start-of-turn rule.
+- Loading a position settles objectives for the side to move when
+  `objectiveSettleOnLoad` is enabled, using the same start-of-turn rule.
 
 ## Win Condition
 
-A player wins immediately when they own every square in `objectiveRegion`.
+A player wins immediately when they own every square in `objectiveRegion` and
+`objectiveWin` is enabled.
 
 Merely occupying all objectives is not enough. Each objective must have passed
 the delayed start-of-turn capture step and be owned by that player.

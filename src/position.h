@@ -222,6 +222,7 @@ public:
   bool flag_reached(Color c) const;
   Bitboard objective_region() const;
   Bitboard objective_owned(Color c) const;
+  int objective_value() const;
   bool objectives_reached(Color c) const;
   bool check_counting() const;
   int connect_n() const;
@@ -1168,9 +1169,14 @@ inline Bitboard Position::objective_owned(Color c) const {
   return st->objectiveOwned[c] & var->objectiveRegion;
 }
 
+inline int Position::objective_value() const {
+  assert(var != nullptr);
+  return std::max(var->objectiveValue, 0);
+}
+
 inline bool Position::objectives_reached(Color c) const {
   assert(var != nullptr);
-  return var->objectiveRegion && objective_owned(c) == var->objectiveRegion;
+  return var->objectiveWin && var->objectiveRegion && objective_owned(c) == var->objectiveRegion;
 }
 
 inline bool Position::check_counting() const {

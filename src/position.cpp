@@ -573,7 +573,7 @@ Position& Position::set(const Variant* v, const string& fenStr, bool isChess960,
       }
   }
 
-  if (settle_objectives_for(sideToMove))
+  if (var->objectiveSettleOnLoad && settle_objectives_for(sideToMove))
       st->rule50 = 0;
 
   chess960 = isChess960 || v->chess960;

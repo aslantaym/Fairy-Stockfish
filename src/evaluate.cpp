@@ -1186,6 +1186,16 @@ namespace {
 
     Score score = SCORE_ZERO;
 
+    // Shared objectives
+    if (pos.objective_region() && pos.objective_value() > 0)
+    {
+        int value = pos.objective_value();
+        int owned = popcount(pos.objective_owned(Us));
+        int staged = popcount(pos.objective_region() & pos.pieces(Us) & ~pos.objective_owned(Us));
+        score += make_score(value, value) * owned;
+        score += make_score(value / 2, value / 2) * staged;
+    }
+
     // Capture the flag
     if (pos.flag_region(Us))
     {

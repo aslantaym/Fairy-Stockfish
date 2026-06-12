@@ -150,6 +150,9 @@ struct Variant {
   bool flagMove = false;
   bool flagPieceSafe = false;
   Bitboard objectiveRegion = 0;
+  bool objectiveWin = true;
+  bool objectiveSettleOnLoad = true;
+  int objectiveValue = 0;
   bool checkCounting = false;
   int connectN = 0;
   PieceSet connectPieceTypes = ~NO_PIECE_SET;
