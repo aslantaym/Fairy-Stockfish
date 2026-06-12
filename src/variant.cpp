@@ -2102,6 +2102,7 @@ Variant* Variant::conclude() {
                     && stalemateValue == VALUE_DRAW
                     && !materialCounting
                     && !(flagRegion[WHITE] || flagRegion[BLACK])
+                    && !objectiveRegion
                     && !mustCapture
                     && !checkCounting
                     && !makpongRule

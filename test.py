@@ -134,6 +134,25 @@ pawnTypes = ps
 
 [repetitionloss:chess]
 nFoldValue = loss
+
+[harbortest:chess]
+maxRank = 5
+maxFile = e
+startFen = 4k/5/5/5/K4[] w - - - 0 1
+pocketSize = 4
+pieceDrops = true
+capturesToHand = true
+castling = false
+doubleStep = false
+promotionRegionWhite = *5
+promotionRegionBlack = *1
+waterRegion = c2 c3 c4
+harborRegionWhite = b2
+harborRegionBlack = d4
+objectiveRegion = b3 c3 d3
+
+[objectivehash:harbortest]
+nFoldRule = 2
 """
 
 sf.load_variant_config(ini_text)
@@ -514,6 +533,21 @@ class TestPyffish(unittest.TestCase):
         fen1 = "rnbq3r/pp2bkpp/8/2p1p2K/2p1P3/8/PPPP1PPP/RNB4R[EHeh] b ABCHabcdh - 0 10"
         result = sf.get_fen("seirawan", fen0, [])
         self.assertEqual(result, fen1)
+
+        result = sf.get_fen("harbortest", "4k/5/5/5/K4[] w - - - 0 1", [])
+        self.assertEqual(result, "4k/5/5/5/K4[] w - - - 0 1")
+
+        result = sf.get_fen("harbortest", "4k/5/5/5/K4[] w - - 0 1", [])
+        self.assertEqual(result, "4k/5/5/5/K4[] w - - - 0 1")
+
+        result = sf.get_fen("harbortest", "4k/5/5/1R3/K4[] w - - - 0 1", ["b2b3"])
+        self.assertEqual(result, "4k/5/1R3/5/K4[] b - - - 1 1")
+
+        result = sf.get_fen("harbortest", "4k/5/5/1R3/K4[] w - - - 0 1", ["b2b3", "e5e4"])
+        self.assertEqual(result, "5/4k/1R3/5/K4[] w - - w:b3 0 2")
+
+        result = sf.get_fen("harbortest", "4k/5/3r1/5/K4[] b - - w:d3 5 1", [])
+        self.assertEqual(result, "4k/5/3r1/5/K4[] b - - b:d3 0 1")
 
         result = sf.get_fen("chess", CHESS, [], True, False, False)
         self.assertEqual(result, CHESS960)
@@ -1123,6 +1157,9 @@ class TestPyffish(unittest.TestCase):
     def test_is_immediate_game_end(self):
         self._check_immediate_game_end("capablanca", CAPA, [], False)
 
+        self._check_immediate_game_end("harbortest", "4k/5/1RRR1/5/K4[] b - - - 0 1", [], False)
+        self._check_immediate_game_end("harbortest", "4k/5/5/5/K4[] w - - w:b3,c3,d3 0 1", [], True, sf.VALUE_MATE)
+
         # bikjang (facing kings)
         moves = "e2e3 e9f9 h3d3 e7f7 i1i3 h10i8 i3h3 c10e7 h3h8 i10i9 h8b8 i9g9 d3f3 f9e9 f3f10 e7c10 f10c10 b10c8 c10g10 g9f9 b8c8 a10b10 b3f3 f9h9 a1a2 h9f9 a2d2 b10b9 d2d10 e9d10 c8c10 d10d9 f3f9 i8g9 f9b9 a7a6 g10g7 f7f6 e4e5 c7d7 g1e4 i7i6 e4b6 d9d8 c10c8 d8d9 b9g9 d7d6 b6e8 i6h6 e5e6 f6e6 c1e4 a6b6 e4b6 d6d5 c4c5 d9d10 e3d3 h6i6 c5c6 d5c5"
         self._check_immediate_game_end("janggi", JANGGI, moves.split(), False)
@@ -1150,6 +1187,7 @@ class TestPyffish(unittest.TestCase):
 
     def test_is_optional_game_end(self):
         self._check_optional_game_end("capablanca", CAPA, [], False)
+        self._check_optional_game_end("objectivehash", "4k/5/1R3/5/K4[] b - - - 0 1", ["e5e4", "b3b2", "e4e5", "b2b3"], False)
 
         # sittuyin stalemate due to optional promotion
         self._check_optional_game_end("sittuyin", "1k4PK/3r4/8/8/8/8/8/8[] w - - 0 1", [], True, sf.VALUE_DRAW)
@@ -1222,6 +1260,15 @@ class TestPyffish(unittest.TestCase):
                     self.assertEqual(result, expected_result)
 
     def test_validate_fen(self):
+        self.assertEqual(sf.validate_fen("4k/5/5/5/K4[] w - - 0 1", "harbortest"), sf.FEN_OK)
+        self.assertEqual(sf.validate_fen("4k/5/5/5/K4[] w - - - 0 1", "harbortest"), sf.FEN_OK)
+        self.assertEqual(sf.validate_fen("4k/5/5/5/K4[] w - - w:b3,c3;b:d3 0 1", "harbortest"), sf.FEN_OK)
+        self.assertNotEqual(sf.validate_fen("4k/5/5/5/K4[] w - - w:a1 0 1", "harbortest"), sf.FEN_OK)
+        self.assertNotEqual(sf.validate_fen("4k/5/5/5/K4[] w - - w:b3,b3 0 1", "harbortest"), sf.FEN_OK)
+        self.assertNotEqual(sf.validate_fen("4k/5/5/5/K4[] w - - w:e6 0 1", "harbortest"), sf.FEN_OK)
+        self.assertNotEqual(sf.validate_fen("4k/5/5/5/K4[] w - - w:b03 0 1", "harbortest"), sf.FEN_OK)
+        self.assertNotEqual(sf.validate_fen("4k/5/5/5/K4[] w - - w:b3, 0 1", "harbortest"), sf.FEN_OK)
+
         # valid
         for variant, positions in variant_positions.items():
             for fen in positions:

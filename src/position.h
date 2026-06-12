@@ -56,6 +56,7 @@ struct StateInfo {
   Square castlingKingSquare[COLOR_NB];
   Bitboard wallSquares;
   Bitboard gatesBB[COLOR_NB];
+  Bitboard objectiveOwned[COLOR_NB];
 
   // Not copied when making a move (will be recomputed anyhow)
   Key        key;
@@ -219,6 +220,9 @@ public:
   Bitboard flag_region(Color c) const;
   bool flag_move() const;
   bool flag_reached(Color c) const;
+  Bitboard objective_region() const;
+  Bitboard objective_owned(Color c) const;
+  bool objectives_reached(Color c) const;
   bool check_counting() const;
   int connect_n() const;
   PieceSet connect_piece_types() const;
@@ -361,6 +365,7 @@ private:
   void set_castling_right(Color c, Square rfrom);
   void set_state(StateInfo* si) const;
   void set_check_info(StateInfo* si) const;
+  bool settle_objectives_for(Color c, Key* k = nullptr);
 
   // Other helpers
   void move_piece(Square from, Square to);
@@ -1151,6 +1156,21 @@ inline bool Position::flag_reached(Color c) const {
       }
   }
   return simpleResult;
+}
+
+inline Bitboard Position::objective_region() const {
+  assert(var != nullptr);
+  return var->objectiveRegion;
+}
+
+inline Bitboard Position::objective_owned(Color c) const {
+  assert(var != nullptr);
+  return st->objectiveOwned[c] & var->objectiveRegion;
+}
+
+inline bool Position::objectives_reached(Color c) const {
+  assert(var != nullptr);
+  return var->objectiveRegion && objective_owned(c) == var->objectiveRegion;
 }
 
 inline bool Position::check_counting() const {

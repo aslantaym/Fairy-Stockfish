@@ -370,7 +370,8 @@ inline bool has_insufficient_material(Color c, const Position& pos) {
         || pos.count_in_hand(c, ALL_PIECES)
         || (pos.extinction_value() != VALUE_NONE && !pos.extinction_pseudo_royal())
         || (pos.variant()->nFoldRule && pos.variant()->nFoldValue != VALUE_DRAW)
-        || (pos.flag_region(c) && pos.count(c, pos.flag_piece(c))))
+        || (pos.flag_region(c) && pos.count(c, pos.flag_piece(c)))
+        || pos.objective_region())
         return false;
 
     // Precalculate if any promotion pawn types have pieces
@@ -990,6 +991,88 @@ inline std::string get_valid_special_chars(const Variant* v) {
     return validSpecialCharactersFirstField;
 }
 
+inline bool is_objective_ownership_token(const std::string& field) {
+    return field == "-" || field.rfind("w:", 0) == 0 || field.rfind("b:", 0) == 0;
+}
+
+inline Validation parse_objective_square(const std::string& field, const Variant* v, Square& sq) {
+    if (field.size() < 2 || !isalpha(static_cast<unsigned char>(field[0])))
+        return NOK;
+    if (field.size() > 2 && field[1] == '0')
+        return NOK;
+
+    int rank = 0;
+    for (size_t i = 1; i < field.size(); ++i)
+    {
+        if (!isdigit(static_cast<unsigned char>(field[i])))
+            return NOK;
+        rank = 10 * rank + (field[i] - '0');
+        if (rank > int(v->maxRank) + 1)
+            return NOK;
+    }
+
+    char fileChar = char(tolower(static_cast<unsigned char>(field[0])));
+    File file = File(fileChar - 'a');
+
+    if (file < FILE_A || file > v->maxFile || rank < 1 || rank > int(v->maxRank) + 1)
+        return NOK;
+
+    sq = make_square(file, Rank(rank - 1));
+    return OK;
+}
+
+inline Validation parse_objective_ownership(const std::string& field, const Variant* v, Bitboard owned[COLOR_NB]) {
+    owned[WHITE] = owned[BLACK] = 0;
+
+    if (!v->objectiveRegion)
+        return field == "-" ? OK : NOK;
+    if (field == "-")
+        return OK;
+    if (field.back() == ';')
+        return NOK;
+
+    bool colorSeen[COLOR_NB] = {false, false};
+    Bitboard seen = 0;
+    std::stringstream sections(field);
+    std::string section;
+
+    while (std::getline(sections, section, ';'))
+    {
+        if (section.size() < 4 || section[1] != ':' || (section[0] != 'w' && section[0] != 'b'))
+            return NOK;
+        if (section.back() == ',')
+            return NOK;
+
+        Color c = section[0] == 'w' ? WHITE : BLACK;
+        if (colorSeen[c])
+            return NOK;
+        colorSeen[c] = true;
+
+        std::stringstream squares(section.substr(2));
+        std::string squareToken;
+        bool foundSquare = false;
+        while (std::getline(squares, squareToken, ','))
+        {
+            Square s;
+            if (squareToken.empty() || parse_objective_square(squareToken, v, s) == NOK)
+                return NOK;
+
+            Bitboard square = square_bb(s);
+            if ((seen & square) || !(v->objectiveRegion & square))
+                return NOK;
+
+            seen |= square;
+            owned[c] |= square;
+            foundSquare = true;
+        }
+
+        if (!foundSquare)
+            return NOK;
+    }
+
+    return seen ? OK : NOK;
+}
+
 inline FenValidation validate_fen(const std::string& fen, const Variant* v, bool chess960 = false) {
 
     const std::string validSpecialCharactersFirstField = get_valid_special_chars(v);
@@ -1005,7 +1088,7 @@ inline FenValidation validate_fen(const std::string& fen, const Variant* v, bool
     std::vector<std::string> startFenParts = get_fen_parts(v->startFen, ' ');
 
     // check for number of parts
-    const unsigned int maxNumberFenParts = 6 + v->checkCounting;
+    const unsigned int maxNumberFenParts = 6 + v->checkCounting + bool(v->objectiveRegion);
     if (fenParts.size() < 1 || fenParts.size() > maxNumberFenParts)
     {
         std::cerr << "Invalid number of fen parts. Expected: >= 1 and <= " << maxNumberFenParts
@@ -1125,8 +1208,24 @@ inline FenValidation validate_fen(const std::string& fen, const Variant* v, bool
     // 5) Part
     // check check count
     unsigned int optionalInbetweenFields = 2 * !skipCastlingAndEp;
+    bool objectiveOwnershipPresent = false;
+    if (v->objectiveRegion && !skipCastlingAndEp && fenParts.size() > 2 + optionalInbetweenFields)
+    {
+        const std::string& objectiveInfo = fenParts[2 + optionalInbetweenFields];
+        if (is_objective_ownership_token(objectiveInfo))
+        {
+            Bitboard owned[COLOR_NB];
+            if (parse_objective_ownership(objectiveInfo, v, owned) == NOK)
+                return FEN_INVALID_CHAR;
+            optionalInbetweenFields++;
+            objectiveOwnershipPresent = true;
+        }
+        else if (fenParts.size() > unsigned(6 + v->checkCounting))
+            return FEN_INVALID_CHAR;
+    }
+
     unsigned int optionalTrailingFields = 0;
-    if (fenParts.size() >= 3 + optionalInbetweenFields && v->checkCounting && fenParts.size() % 2)
+    if (fenParts.size() >= 3 + optionalInbetweenFields && v->checkCounting && ((fenParts.size() - objectiveOwnershipPresent) % 2))
     {
         if (check_check_count(fenParts[2 + optionalInbetweenFields]) == NOK)
         {

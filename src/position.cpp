@@ -30,6 +30,7 @@
 #include "thread.h"
 #include "tt.h"
 #include "uci.h"
+#include "apiutil.h"
 #include "syzygy/tbprobe.h"
 
 using std::string;
@@ -45,6 +46,7 @@ namespace Zobrist {
   Key inHand[PIECE_NB][SQUARE_NB];
   Key checks[COLOR_NB][CHECKS_NB];
   Key wall[SQUARE_NB];
+  Key objective[COLOR_NB][SQUARE_NB];
   Key endgame[EG_EVAL_NB];
 }
 
@@ -184,6 +186,10 @@ void Position::init() {
 
   for (Square s = SQ_A1; s <= SQ_MAX; ++s)
       Zobrist::wall[s] = rng.rand<Key>();
+
+  for (Color c : {WHITE, BLACK})
+      for (Square s = SQ_A1; s <= SQ_MAX; ++s)
+          Zobrist::objective[c][s] = rng.rand<Key>();
 
   for (int i = NO_EG_EVAL; i < EG_EVAL_NB; ++i)
       Zobrist::endgame[i] = rng.rand<Key>();
@@ -464,6 +470,33 @@ Position& Position::set(const Variant* v, const string& fenStr, bool isChess960,
           }
   }
 
+  if (var->objectiveRegion && !sfen)
+  {
+      std::streampos objectiveTokenStart = ss.tellg();
+      std::string objectiveToken;
+      if (ss >> std::skipws >> objectiveToken)
+      {
+          if (FEN::is_objective_ownership_token(objectiveToken))
+          {
+              Bitboard owned[COLOR_NB];
+              if (FEN::parse_objective_ownership(objectiveToken, var, owned) == FEN::OK)
+              {
+                  st->objectiveOwned[WHITE] = owned[WHITE];
+                  st->objectiveOwned[BLACK] = owned[BLACK];
+              }
+          }
+          else
+          {
+              ss.clear();
+              ss.seekg(objectiveTokenStart);
+          }
+      }
+      else
+          ss.clear();
+
+      ss >> std::noskipws;
+  }
+
   // Check counter for nCheck
   ss >> std::skipws >> token >> std::noskipws;
 
@@ -539,6 +572,9 @@ Position& Position::set(const Variant* v, const string& fenStr, bool isChess960,
           st->checksRemaining[BLACK] = CheckCount(std::max(3 - (token - '0'), 0));
       }
   }
+
+  if (settle_objectives_for(sideToMove))
+      st->rule50 = 0;
 
   chess960 = isChess960 || v->chess960;
   tsumeMode = Options["TsumeMode"];
@@ -668,6 +704,38 @@ void Position::set_state(StateInfo* si) const {
   if (check_counting())
       for (Color c : {WHITE, BLACK})
           si->key ^= Zobrist::checks[c][si->checksRemaining[c]];
+
+  if (var->objectiveRegion)
+      for (Color c : {WHITE, BLACK})
+          for (Bitboard b = si->objectiveOwned[c] & var->objectiveRegion; b; )
+              si->key ^= Zobrist::objective[c][pop_lsb(b)];
+}
+
+
+bool Position::settle_objectives_for(Color c, Key* k) {
+
+  if (!var->objectiveRegion)
+      return false;
+
+  Bitboard oldOwned[COLOR_NB] = { st->objectiveOwned[WHITE], st->objectiveOwned[BLACK] };
+  Bitboard claimed = var->objectiveRegion & pieces(c);
+
+  st->objectiveOwned[c] = (st->objectiveOwned[c] | claimed) & var->objectiveRegion;
+  st->objectiveOwned[~c] &= ~claimed;
+
+  bool changed = oldOwned[WHITE] != st->objectiveOwned[WHITE] || oldOwned[BLACK] != st->objectiveOwned[BLACK];
+  if (changed && k)
+      for (Color color : {WHITE, BLACK})
+      {
+          Bitboard removed = oldOwned[color] & ~st->objectiveOwned[color] & var->objectiveRegion;
+          Bitboard added = st->objectiveOwned[color] & ~oldOwned[color] & var->objectiveRegion;
+          while (removed)
+              *k ^= Zobrist::objective[color][pop_lsb(removed)];
+          while (added)
+              *k ^= Zobrist::objective[color][pop_lsb(added)];
+      }
+
+  return changed;
 }
 
 
@@ -821,6 +889,36 @@ string Position::fen(bool sfen, bool showPromoted, int countStarted, std::string
       for (Bitboard b = ep_squares(); b; )
           ss << UCI::square(*this, pop_lsb(b));
       ss << " ";
+  }
+
+  if (var->objectiveRegion)
+  {
+      Bitboard owned = objective_owned(WHITE) | objective_owned(BLACK);
+      if (!owned)
+          ss << "- ";
+      else
+      {
+          bool wroteSection = false;
+          for (Color c : {WHITE, BLACK})
+          {
+              Bitboard b = objective_owned(c);
+              if (!b)
+                  continue;
+              if (wroteSection)
+                  ss << ";";
+              ss << (c == WHITE ? "w:" : "b:");
+              bool wroteSquare = false;
+              while (b)
+              {
+                  if (wroteSquare)
+                      ss << ",";
+                  ss << UCI::square(*this, pop_lsb(b));
+                  wroteSquare = true;
+              }
+              wroteSection = true;
+          }
+          ss << " ";
+      }
   }
 
   // Check count
@@ -2103,6 +2201,9 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
   sideToMove = ~sideToMove;
 
+  if (settle_objectives_for(sideToMove, &st->key))
+      st->rule50 = 0;
+
   if (counting_rule())
   {
       if (counting_rule() != ASEAN_COUNTING && type_of(captured) == PAWN && count<ALL_PIECES>(~sideToMove) == 1 && !count<PAWN>() && count_limit(~sideToMove))
@@ -2337,12 +2438,16 @@ void Position::do_null_move(StateInfo& newSt) {
       st->key ^= Zobrist::enpassant[file_of(pop_lsb(st->epSquares))];
 
   st->key ^= Zobrist::side;
-  prefetch(TT.first_entry(key()));
 
   ++st->rule50;
   st->pliesFromNull = 0;
 
   sideToMove = ~sideToMove;
+
+  if (settle_objectives_for(sideToMove, &st->key))
+      st->rule50 = 0;
+
+  prefetch(TT.first_entry(key()));
 
   set_check_info(st);
 
@@ -2782,6 +2887,19 @@ bool Position::is_immediate_game_end(Value& result, int ply) const {
               }
           }
   }
+
+  // Shared objectives
+  if (objectives_reached(sideToMove))
+  {
+      result = mate_in(ply);
+      return true;
+  }
+  if (objectives_reached(~sideToMove))
+  {
+      result = mated_in(ply);
+      return true;
+  }
+
   // capture the flag
   // A flag win by the side to move is only possible if flagMove or flagPieceSafe are enabled
   // and they already reached the flag region the move before.
