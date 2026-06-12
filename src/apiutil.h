@@ -287,6 +287,9 @@ inline const std::string move_to_san(Position& pos, Move m, Notation n) {
     Square from = from_sq(m);
     Square to = to_sq(m);
 
+    if (type_of(m) == OBJECTIVE_CLAIM)
+        return "claim" + square(pos, to, n);
+
     if (type_of(m) == CASTLING)
     {
         san = to > from ? "O-O" : "O-O-O";

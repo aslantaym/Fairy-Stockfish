@@ -222,6 +222,7 @@ public:
   bool flag_reached(Color c) const;
   Bitboard objective_region() const;
   Bitboard objective_owned(Color c) const;
+  bool can_claim_objective(Color c, Square s) const;
   int objective_value() const;
   bool objectives_reached(Color c) const;
   bool check_counting() const;
@@ -366,7 +367,7 @@ private:
   void set_castling_right(Color c, Square rfrom);
   void set_state(StateInfo* si) const;
   void set_check_info(StateInfo* si) const;
-  bool settle_objectives_for(Color c, Key* k = nullptr);
+  bool claim_objective(Color c, Square s, Key* k = nullptr);
 
   // Other helpers
   void move_piece(Square from, Square to);
@@ -1169,6 +1170,11 @@ inline Bitboard Position::objective_owned(Color c) const {
   return st->objectiveOwned[c] & var->objectiveRegion;
 }
 
+inline bool Position::can_claim_objective(Color c, Square s) const {
+  assert(var != nullptr);
+  return (var->objectiveRegion & s) && (pieces(c) & s) && !(objective_owned(c) & s);
+}
+
 inline int Position::objective_value() const {
   assert(var != nullptr);
   return std::max(var->objectiveValue, 0);
@@ -1533,7 +1539,7 @@ inline bool Position::is_chess960() const {
 
 inline bool Position::capture_or_promotion(Move m) const {
   assert(is_ok(m));
-  return type_of(m) == PROMOTION || type_of(m) == EN_PASSANT || (type_of(m) != CASTLING && !empty(to_sq(m)));
+  return type_of(m) == PROMOTION || type_of(m) == EN_PASSANT || (type_of(m) != CASTLING && type_of(m) != OBJECTIVE_CLAIM && !empty(to_sq(m)));
 }
 
 inline bool Position::capture(Move m) const {

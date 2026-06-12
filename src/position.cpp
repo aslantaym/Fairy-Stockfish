@@ -573,9 +573,6 @@ Position& Position::set(const Variant* v, const string& fenStr, bool isChess960,
       }
   }
 
-  if (var->objectiveSettleOnLoad && settle_objectives_for(sideToMove))
-      st->rule50 = 0;
-
   chess960 = isChess960 || v->chess960;
   tsumeMode = Options["TsumeMode"];
   thisThread = th;
@@ -712,30 +709,24 @@ void Position::set_state(StateInfo* si) const {
 }
 
 
-bool Position::settle_objectives_for(Color c, Key* k) {
+bool Position::claim_objective(Color c, Square s, Key* k) {
 
-  if (!var->objectiveRegion)
+  if (!can_claim_objective(c, s))
       return false;
 
-  Bitboard oldOwned[COLOR_NB] = { st->objectiveOwned[WHITE], st->objectiveOwned[BLACK] };
-  Bitboard claimed = var->objectiveRegion & pieces(c);
+  Bitboard claimed = square_bb(s);
+  if (st->objectiveOwned[~c] & claimed)
+  {
+      st->objectiveOwned[~c] ^= claimed;
+      if (k)
+          *k ^= Zobrist::objective[~c][s];
+  }
 
-  st->objectiveOwned[c] = (st->objectiveOwned[c] | claimed) & var->objectiveRegion;
-  st->objectiveOwned[~c] &= ~claimed;
+  st->objectiveOwned[c] |= claimed;
+  if (k)
+      *k ^= Zobrist::objective[c][s];
 
-  bool changed = oldOwned[WHITE] != st->objectiveOwned[WHITE] || oldOwned[BLACK] != st->objectiveOwned[BLACK];
-  if (changed && k)
-      for (Color color : {WHITE, BLACK})
-      {
-          Bitboard removed = oldOwned[color] & ~st->objectiveOwned[color] & var->objectiveRegion;
-          Bitboard added = st->objectiveOwned[color] & ~oldOwned[color] & var->objectiveRegion;
-          while (removed)
-              *k ^= Zobrist::objective[color][pop_lsb(removed)];
-          while (added)
-              *k ^= Zobrist::objective[color][pop_lsb(added)];
-      }
-
-  return changed;
+  return true;
 }
 
 
@@ -1205,6 +1196,9 @@ bool Position::legal(Move m) const {
               return false;
   }
 
+  if (type_of(m) == OBJECTIVE_CLAIM)
+      return from == to && can_claim_objective(us, to) && !checkers();
+
   // No legal moves from target square
   if (immobility_illegal() && (type_of(m) == DROP || type_of(m) == NORMAL) && !(PseudoMoves[0][us][type_of(moved_piece(m))][to] & board_bb()))
       return false;
@@ -1533,6 +1527,9 @@ bool Position::gives_check(Move m) const {
   assert(is_ok(m));
   assert(color_of(moved_piece(m)) == sideToMove);
 
+  if (type_of(m) == OBJECTIVE_CLAIM)
+      return false;
+
   Square from = from_sq(m);
   Square to = to_sq(m);
 
@@ -1601,6 +1598,7 @@ bool Position::gives_check(Move m) const {
   case NORMAL:
   case DROP:
   case SPECIAL:
+  case OBJECTIVE_CLAIM:
       return false;
 
   case PROMOTION:
@@ -1685,10 +1683,10 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   Square from = from_sq(m);
   Square to = to_sq(m);
   Piece pc = moved_piece(m);
-  Piece captured = piece_on(type_of(m) == EN_PASSANT ? capture_square(to) : to);
+  Piece captured = type_of(m) == OBJECTIVE_CLAIM ? NO_PIECE : piece_on(type_of(m) == EN_PASSANT ? capture_square(to) : to);
   if (to == from)
   {
-      assert((type_of(m) == PROMOTION && sittuyin_promotion()) || (is_pass(m) && (pass(us) || var->wallOrMove )));
+      assert((type_of(m) == PROMOTION && sittuyin_promotion()) || (is_pass(m) && (pass(us) || var->wallOrMove )) || type_of(m) == OBJECTIVE_CLAIM);
       captured = NO_PIECE;
   }
   st->capturedpromoted = is_promoted(to);
@@ -1789,6 +1787,17 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       // Reset rule 50 counter for irreversible drops
       st->rule50 = 0;
   }
+  else if (type_of(m) == OBJECTIVE_CLAIM)
+  {
+      if (Eval::useNNUE)
+      {
+          dp.dirty_num = 0;
+          dp.piece[0] = NO_PIECE;
+      }
+
+      if (claim_objective(us, to, &k))
+          st->rule50 = 0;
+  }
   else
   {
       k ^= Zobrist::psq[pc][from] ^ Zobrist::psq[pc][to];
@@ -1808,7 +1817,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
       k ^= Zobrist::enpassant[file_of(pop_lsb(st->epSquares))];
 
   // Update castling rights if needed
-  if (type_of(m) != DROP && !is_pass(m) && st->castlingRights && (castlingRightsMask[from] | castlingRightsMask[to]))
+  if (type_of(m) != DROP && type_of(m) != OBJECTIVE_CLAIM && !is_pass(m) && st->castlingRights && (castlingRightsMask[from] | castlingRightsMask[to]))
   {
       k ^= Zobrist::castling[st->castlingRights];
       st->castlingRights &= ~(castlingRightsMask[from] | castlingRightsMask[to]);
@@ -1824,7 +1833,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
   // Flip enclosed pieces
   st->flippedPieces = 0;
-  if (flip_enclosed_pieces() && !is_pass(m))
+  if (flip_enclosed_pieces() && !is_pass(m) && type_of(m) != OBJECTIVE_CLAIM)
   {
       // Find end of rows to be flipped
       if (flip_enclosed_pieces() == REVERSI)
@@ -1908,7 +1917,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
           }
       }
   }
-  else if (type_of(m) != CASTLING)
+  else if (type_of(m) != CASTLING && type_of(m) != OBJECTIVE_CLAIM)
   {
       if (Eval::useNNUE)
       {
@@ -2038,6 +2047,7 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
   }
   // Set en passant square(s) if the moved piece can be captured
   else if (   type_of(m) != DROP
+           && type_of(m) != OBJECTIVE_CLAIM
            && ((PseudoMoves[1][us][type_of(pc)][from] & ~PseudoMoves[0][us][type_of(pc)][from]) & to))
   {
       assert(type_of(pc) != PAWN);
@@ -2201,9 +2211,6 @@ void Position::do_move(Move m, StateInfo& newSt, bool givesCheck) {
 
   sideToMove = ~sideToMove;
 
-  if (settle_objectives_for(sideToMove, &st->key))
-      st->rule50 = 0;
-
   if (counting_rule())
   {
       if (counting_rule() != ASEAN_COUNTING && type_of(captured) == PAWN && count<ALL_PIECES>(~sideToMove) == 1 && !count<PAWN>() && count_limit(~sideToMove))
@@ -2261,7 +2268,8 @@ void Position::undo_move(Move m) {
 
   assert(type_of(m) == DROP || empty(from) || type_of(m) == CASTLING || is_gating(m)
          || (type_of(m) == PROMOTION && sittuyin_promotion())
-         || (is_pass(m) && (pass(us) || var->wallOrMove)));
+         || (is_pass(m) && (pass(us) || var->wallOrMove))
+         || type_of(m) == OBJECTIVE_CLAIM);
   assert(type_of(st->capturedPiece) != KING);
 
   // Reset wall squares
@@ -2332,6 +2340,10 @@ void Position::undo_move(Move m) {
   {
       Square rfrom, rto;
       do_castling<false>(us, from, to, rfrom, rto);
+  }
+  else if (type_of(m) == OBJECTIVE_CLAIM)
+  {
+      // Objective claims only change copied StateInfo ownership.
   }
   else
   {
@@ -2444,9 +2456,6 @@ void Position::do_null_move(StateInfo& newSt) {
 
   sideToMove = ~sideToMove;
 
-  if (settle_objectives_for(sideToMove, &st->key))
-      st->rule50 = 0;
-
   prefetch(TT.first_entry(key()));
 
   set_check_info(st);
@@ -2479,6 +2488,13 @@ Key Position::key_after(Move m) const {
   Piece pc = moved_piece(m);
   Piece captured = piece_on(to);
   Key k = st->key ^ Zobrist::side;
+
+  if (type_of(m) == OBJECTIVE_CLAIM)
+  {
+      if (objective_owned(~sideToMove) & to)
+          k ^= Zobrist::objective[~sideToMove][to];
+      return k ^ Zobrist::objective[sideToMove][to];
+  }
 
   if (captured)
   {

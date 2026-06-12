@@ -13,7 +13,6 @@ harborRegionWhite = b2
 harborRegionBlack = d4
 objectiveRegion = b3 c3 d3
 objectiveWin = true
-objectiveSettleOnLoad = true
 objectiveValue = 0
 ```
 
@@ -26,11 +25,9 @@ objectiveValue = 0
   own.
 - `objectiveWin` controls whether owning every objective ends the game. It
   defaults to `true`.
-- `objectiveSettleOnLoad` controls whether objectives occupied by the side to
-  move are captured while loading a FEN. It defaults to `true`.
 - `objectiveValue` adds a middlegame and endgame evaluation bonus for each
-  owned objective. A piece currently staging an uncaptured objective receives
-  half this value. It defaults to `0`.
+  owned objective. A piece sitting on an unowned objective receives half this
+  value. It defaults to `0`.
 - Terrain rules are disabled when `waterRegion` is empty.
 - The objective win rule is disabled when `objectiveRegion` is empty.
 
@@ -100,35 +97,36 @@ Whether captured pieces go into a hand is controlled separately by
 
 Objectives begin neutral unless ownership is supplied in FEN.
 
-Any non-wall piece can capture an objective. Capturing is delayed:
+Any non-wall piece can capture an objective, but claiming it costs a move:
 
 1. A player moves a piece onto an objective.
 2. The opponent receives a full turn and may remove that piece.
-3. If the piece survives, the objective is captured at the start of the
-   occupying player's next turn.
+3. If the piece survives, the occupying player may spend their next move to
+   claim that objective.
 
-Moving onto an objective never captures it immediately.
+Moving onto an objective never captures it immediately. The claim move is
+written as `claim` plus the square name, such as `claimb3`.
 
 Additional ownership rules:
 
-- A player captures every objective occupied by their pieces when their turn
-  begins.
+- A player may claim any objective occupied by one of their pieces when they
+  are to move.
 - Ownership remains after the capturing piece leaves.
-- An opponent captures an owned objective back by occupying it and surviving
-  until the start of their next turn.
-- Capturing an opponent-owned objective transfers ownership directly to the
-  new player.
+- An opponent captures an owned objective back by occupying it and spending a
+  later move to claim it.
+- Claiming an opponent-owned objective transfers ownership directly to the new
+  player.
 - Objective ownership changes reset the rule-50 counter.
-- Loading a position settles objectives for the side to move when
-  `objectiveSettleOnLoad` is enabled, using the same start-of-turn rule.
+- Loading a position never auto-claims occupied objectives. Ownership changes
+  only through FEN ownership fields or legal `claim<square>` moves.
 
 ## Win Condition
 
 A player wins immediately when they own every square in `objectiveRegion` and
 `objectiveWin` is enabled.
 
-Merely occupying all objectives is not enough. Each objective must have passed
-the delayed start-of-turn capture step and be owned by that player.
+Merely occupying all objectives is not enough. Each objective must be claimed
+and owned by that player.
 
 The engine treats this as a mate-valued immediate game result and generates no
 further legal moves from the won position.
@@ -154,7 +152,7 @@ w:b3;b:d3         White owns b3 and Black owns d3
 Complete example:
 
 ```text
-5/4k/1R3/5/K4[] w - - w:b3 0 2
+5/4k/1R3/5/K4[] b - - w:b3 0 2
 ```
 
 The ownership field is optional on input for compatibility with older FENs. If

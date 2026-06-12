@@ -391,6 +391,23 @@ namespace {
 
 
   template<Color Us, GenType Type>
+  ExtMove* generate_objective_claims(const Position& pos, ExtMove* moveList) {
+
+    if (Type == CAPTURES || Type == EVASIONS || Type == QUIET_CHECKS)
+        return moveList;
+
+    Bitboard b = pos.objective_region() & pos.pieces(Us) & ~pos.objective_owned(Us);
+    while (b)
+    {
+        Square s = pop_lsb(b);
+        *moveList++ = make<OBJECTIVE_CLAIM>(s, s);
+    }
+
+    return moveList;
+  }
+
+
+  template<Color Us, GenType Type>
   ExtMove* generate_all(const Position& pos, ExtMove* moveList) {
 
     static_assert(Type != LEGAL, "Unsupported type in generate_all()");
@@ -468,6 +485,8 @@ namespace {
         {
             moveList = make_move_and_gating<SPECIAL>(pos, moveList, Us, lsb(pos.pieces(Us)), lsb(pos.pieces(Us)));
         }
+
+        moveList = generate_objective_claims<Us, Type>(pos, moveList);
     }
 
     // King moves

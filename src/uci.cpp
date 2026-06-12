@@ -518,6 +518,9 @@ string UCI::move(const Position& pos, Move m) {
   if (m == MOVE_NULL)
       return "0000";
 
+  if (type_of(m) == OBJECTIVE_CLAIM)
+      return "claim" + UCI::square(pos, to);
+
   if (is_pass(m) && CurrentProtocol == XBOARD)
       return "@@@@";
 

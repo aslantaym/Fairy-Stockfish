@@ -536,7 +536,6 @@ Variant* VariantParser<DoCheck>::parse(Variant* v) {
     parse_attribute("flagPieceSafe", v->flagPieceSafe);
     parse_attribute("objectiveRegion", v->objectiveRegion);
     parse_attribute("objectiveWin", v->objectiveWin);
-    parse_attribute("objectiveSettleOnLoad", v->objectiveSettleOnLoad);
     parse_attribute("objectiveValue", v->objectiveValue);
     parse_attribute("checkCounting", v->checkCounting);
     parse_attribute("connectN", v->connectN);
